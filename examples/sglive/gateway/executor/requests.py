@@ -10,7 +10,7 @@ import itertools
 import json
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from urllib.parse import urlsplit
 
 import httpx
@@ -156,6 +156,8 @@ def is_own_server(url: str) -> bool:
 
 # Note (Jiaxin Deng): httpx counts any byte as an answer, so a server that sent only keep-alives held a step forever.
 SILENT_LIMIT_S = 60
+# Allow a short round trip for HTTP trailers without another full model timeout after the final marker.
+STREAM_CLOSE_TIMEOUT_S = 0.2
 
 
 async def chunks_in_time(
@@ -182,7 +184,8 @@ async def sse_lines(reply: httpx.Response) -> AsyncIterator[str]:
     pending = bytearray()
     clock = asyncio.get_running_loop().time
     heard = [clock()]
-    async for chunk in chunks_in_time(reply, heard):
+    chunks = chunks_in_time(reply, heard)
+    async for chunk in chunks:
         # Bytes split only at CR, LF and CRLF. A UTF-8 character can span chunks.
         for part in chunk.splitlines(keepends=True):
             pending.extend(part)
@@ -191,9 +194,22 @@ async def sse_lines(reply: httpx.Response) -> AsyncIterator[str]:
                 pending.clear()
                 if line:
                     text = line.decode(errors="replace")
-                    yield text
+                    payload = sse_payload(text)
+                    if payload == "[DONE]":
+                        # A clean HTTP end lets the next step reuse the connection, but the reply is already complete.
+                        with suppress(httpx.HTTPError, TimeoutError):
+                            async with asyncio.timeout(STREAM_CLOSE_TIMEOUT_S):
+                                async for trailing in chunks:
+                                    if trailing.strip():
+                                        break
+                                    else:
+                                        pass
+                        yield text
+                        return
+                    else:
+                        yield text
                     # After the yield: the time in which an action was performed is not the model's.
-                    if sse_payload(text):
+                    if payload:
                         heard[0] = clock()
                     else:
                         pass
