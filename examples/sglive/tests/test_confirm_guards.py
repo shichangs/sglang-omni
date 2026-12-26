@@ -20,7 +20,7 @@ from gateway.executor.executor import Executor
 from gateway.executor.tabs import Tabs
 from patching import patch_all
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import async_playwright
+from playwright.async_api import Page, async_playwright
 
 MAIL = """<form onsubmit="event.preventDefault();document.title='sent '+(++window.n)">
 <input id=to value=a@b.c><button id=send>Send</button></form><script>window.n=0</script>"""
@@ -384,6 +384,30 @@ NESTED = {
         "<svg style='position:absolute;inset:0;width:100%;height:100%'><rect width=200 height=60 /></svg>",
     ),
 }
+
+
+@pytest.mark.parametrize("scale", [0.5, 2])
+def test_click_checks_the_button_at_the_scaled_frame_coordinates(scale: float) -> None:
+    """The executor read Open where the browser actually clicked Delete in a scaled frame."""
+    content = frame(
+        "<style>body{margin:0}button{width:100px;height:90px}</style>"
+        "<button>Open</button><button onclick=\"document.title='deleted'\">Delete</button>"
+        "<button>Open</button>",
+        "sandbox=allow-scripts",
+    ).replace(
+        "border:0", f"border:4px solid;transform-origin:0 0;transform:scale({scale})"
+    )
+
+    async def check(page: Page) -> None:
+        runner = Executor("", "", Tabs([page]), no_events, decline)
+        runner.may_act.set()
+        action = {"action": "click", "x": round(110 * scale), "y": round(45 * scale)}
+        await runner.execute(action)
+        assert await page.frames[1].title() == "deleted"
+        assert not await runner.allowed(action, None)
+        assert action["target"] == "Delete"
+
+    run_on_page(content, check)
 
 
 @pytest.mark.parametrize("label,asks", [("Delete", True), ("Open", False)])
