@@ -122,10 +122,20 @@ class PageChecks:
                 y=round(centre[1] / self.image_size[1] * 1000),
             )
 
-    async def leaving_loses(self, key: str) -> bool:
-        """Whether key leaves or reloads a page that asks before it is left, or reloads the answer to a sent form: the browser would ask, and Playwright does not."""
+    async def leaving_loses(
+        self, key: str = "", *, destination: str | None = None
+    ) -> bool:
+        """Whether navigation abandons an editor that asks to stay or resends a submitted form."""
         try:
-            move = await page_move(self.page, key)
+            if destination is None:
+                move = await page_move(self.page, key)
+            elif (
+                "#" in destination
+                and destination.partition("#")[0] == self.page.url.partition("#")[0]
+            ):
+                return False
+            else:
+                move = "goto"
             if move is None:
                 return False
             elif move == "reload" and self.page in self.tabs.posted:
@@ -150,6 +160,10 @@ class PageChecks:
             key_risky = await self.deletes_an_item(focus)
         elif key and not key_risky:
             key_risky = await self.leaving_loses(key)
+        elif not DESKTOP and action["action"] == "goto":
+            key_risky = await self.leaving_loses(destination=action["url"])
+        else:
+            pass
         # The model's mark can only add a question; without it every check below still counts.
         named = bool(
             action.get("ask")
