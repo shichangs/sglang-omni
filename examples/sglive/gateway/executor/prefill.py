@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 import httpx
 from gateway.config import settings
 from gateway.executor.requests import (
+    action_choices,
     executor_headers,
     request_key,
     screen_upload,
@@ -42,7 +43,8 @@ def carries_text(line: str) -> bool:
         except json.JSONDecodeError:
             return False
     return not data.get("error") and any(
-        (choice.get("delta") or {}).get("content") for choice in data.get("choices", [])
+        (choice.get("delta") or {}).get("content")
+        for choice in action_choices(data.get("choices", []))
     )
 
 
@@ -60,7 +62,7 @@ def finished(lines: list[str]) -> bool:
     reasons = [
         choice.get("finish_reason")
         for data in chunks
-        for choice in data.get("choices", [])
+        for choice in action_choices(data.get("choices", []))
     ]
     return reasons[-1:] == ["stop"] and not any(data.get("error") for data in chunks)
 
