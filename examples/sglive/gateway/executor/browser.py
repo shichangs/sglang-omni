@@ -778,13 +778,32 @@ class BrowserActions:
                 raise PlaywrightError(
                     f"no option {action['option']!r}; the options are {labels}"
                 )
-            if greyed[1 + labels.index(match)]:
-                raise PlaywrightError(
-                    f"the option {match!r} is greyed out; something else may have to be turned on or chosen first"
-                )
+            if not greyed[1 + labels.index(match)]:
+                await select.select_option(label=match, timeout=5000)
             else:
-                pass
-            await select.select_option(label=match, timeout=5000)
+                index = next(
+                    (
+                        index
+                        for index, label in enumerate(labels)
+                        if not greyed[1 + index] and label.lower() == match.lower()
+                    ),
+                    None,
+                )
+                if index is None:
+                    raise PlaywrightError(
+                        f"the option {match!r} is greyed out; something else may have to be turned on or chosen first"
+                    )
+                else:
+                    option = await select.evaluate_handle(
+                        "(e,[i,label])=>{const o=e.options[i];return o?.label===label?o:null}",
+                        [index, labels[index]],
+                    )
+                    self.handles.append(option)
+                available = option.as_element()
+                if available is None:
+                    raise PlaywrightError(f"the option {match!r} changed")
+                else:
+                    await select.select_option(element=available, timeout=5000)
         elif kind == "scroll":
             if "x" in action:
                 if not all(0 <= action[axis] <= 1000 for axis in ("x", "y")):

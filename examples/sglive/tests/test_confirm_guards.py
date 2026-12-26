@@ -676,6 +676,61 @@ def test_select_leaves_a_closed_picker_alone() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "unavailable",
+    [
+        "<option disabled>Track Training</option>",
+        "<optgroup disabled><option>Track Training</option></optgroup>",
+        "<option aria-disabled=true>Track Training</option>",
+    ],
+)
+def test_select_skips_unavailable_options_with_the_same_label(unavailable: str) -> None:
+    """A greyed option hid the usable choice with the same name."""
+
+    async def check(page: Page) -> None:
+        runner = Executor("", "", Tabs([page]), no_events, decline)
+        action = {"action": "select", "x": 40, "y": 40, "option": "Track Training"}
+        await runner.execute(action)
+        assert await page.input_value("select") == "current"
+        await page.locator("option[value=current]").evaluate("e => e.remove()")
+        with pytest.raises(
+            PlaywrightError, match="the option 'Track Training' is greyed out"
+        ):
+            await runner.execute(action)
+        assert await page.input_value("select") == "A"
+
+    run_on_page(
+        f'<select aria-label="Track" style="{PLACE}"><option>A</option>{unavailable}'
+        "<option>Training</option><option value=current>Track Training</option></select>",
+        check,
+    )
+
+
+def test_select_does_not_choose_a_replacement_at_the_same_position() -> None:
+    """Removing the usable duplicate must not select the option that moves into its place."""
+
+    async def check(page: Page) -> None:
+        await page.evaluate(
+            """() => {
+                const select = document.querySelector('select'), options = select.options;
+                Object.defineProperty(select, 'options', {get() {
+                    queueMicrotask(() => document.querySelector('#current')?.remove());
+                    return options;
+                }});
+            }"""
+        )
+        runner = Executor("", "", Tabs([page]), no_events, decline)
+        action = {"action": "select", "x": 40, "y": 40, "option": "B"}
+        with pytest.raises(PlaywrightError):
+            await runner.execute(action)
+        assert await page.input_value("select") == "A"
+
+    run_on_page(
+        f'<select style="{PLACE}"><option>A<option disabled>B<option id=current>B<option>C</select>',
+        check,
+    )
+
+
 def test_a_dropdown_on_a_busy_page_is_waited_for() -> None:
     async def check(page) -> None:
         await page.evaluate(
