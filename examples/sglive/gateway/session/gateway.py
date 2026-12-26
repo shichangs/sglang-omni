@@ -360,7 +360,14 @@ class Gateway(Speech, Routing, Questions, BarControl, Front):
                 spoken = speech_text_for_event(event)
             if spoken is not None:
                 kind, speech_text = spoken
-                await self.tts.speak(speech_text, kind)
+                if (
+                    kind == "confirm"
+                    and self.pending_confirm is not None
+                    and self.pending_confirm.done()
+                ):
+                    return
+                else:
+                    await self.tts.speak(speech_text, kind)
             else:
                 pass
         else:
