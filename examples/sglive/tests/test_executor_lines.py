@@ -548,6 +548,33 @@ def test_only_the_copied_placeholder_is_dropped(line: str, element: str) -> None
     assert executor_actions.parse_action(line)["element"] == element
 
 
+@pytest.mark.parametrize("command,embedded", [("type", False), ("append", True)])
+def test_select_all_moving_focus_does_not_type_in_another_field(
+    monkeypatch: pytest.MonkeyPatch, command: str, embedded: bool
+) -> None:
+    """A select-all handler moved focus and the executor typed the message into the recipient."""
+    editor = """
+    <textarea id=message>draft</textarea>
+    <script>
+    message.focus();
+    message.onkeydown = event => {
+      if (event.key === 'a' && (event.ctrlKey || event.metaKey)) parent.recipient.focus();
+    };
+    </script>"""
+    content = "<input id=recipient value=Alice>" + (
+        f'<iframe srcdoc="{html.escape(editor)}"></iframe>' if embedded else editor
+    )
+
+    async def check(
+        page: Page, runner: Executor, answer: str | None, texts: list[str]
+    ) -> None:
+        assert await page.input_value("#recipient") == "Alice"
+        assert await page.frames[-1].input_value("#message") == "draft"
+        assert "FAILED" in texts[1] and "focus" in texts[1]
+
+    run_script(monkeypatch, [f"{command} private text\n", "done"], check, content)
+
+
 @pytest.mark.parametrize("field", ["input", "textarea"])
 def test_type_replaces_and_append_adds_at_the_end(
     monkeypatch: pytest.MonkeyPatch, field: str

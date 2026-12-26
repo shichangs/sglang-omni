@@ -501,6 +501,16 @@ class BrowserActions:
             pass
         return await self.page.screenshot(type="jpeg", quality=70)
 
+    def check_typing(self, page: Page, generation: int) -> None:
+        if (
+            self.stopped.is_set()
+            or generation != self.may_act.generation
+            or page is not self.page
+        ):
+            raise PlaywrightError("Typing interrupted while checking the field")
+        else:
+            pass
+
     async def check_text_length(self, text: str, *, append: bool) -> None:
         """Check the native limit before selecting or typing, including for each new part."""
         generation = self.may_act.generation
@@ -513,14 +523,7 @@ class BrowserActions:
                 "?[field.localName,field.maxLength,field.value.length]:[]"
             )
         )
-        if (
-            self.stopped.is_set()
-            or generation != self.may_act.generation
-            or page is not self.page
-        ):
-            raise PlaywrightError("Typing interrupted while checking the field")
-        else:
-            pass
+        self.check_typing(page, generation)
         # note (Songyi Li): Chromium turns line breaks in an input into spaces and drops trailing ones.
         match limits:
             case ["input", maximum, used]:
@@ -673,7 +676,19 @@ class BrowserActions:
             inserted = action.pop("inserted", False)
             if not DESKTOP:
                 await self.check_text_length(action["text"], append=kind == "append")
-                await self.page.keyboard.press("ControlOrMeta+a")
+                page = self.page
+                generation = self.may_act.generation
+                field = await self.answered(self.innermost())
+                self.check_typing(page, generation)
+                await page.keyboard.press("ControlOrMeta+a")
+                if field is not None and not await self.answered(
+                    field.evaluate(
+                        "e=>e.isConnected&&e.ownerDocument.hasFocus()&&e.getRootNode().activeElement===e"
+                    )
+                ):
+                    raise PlaywrightError("Keyboard focus changed while selecting text")
+                else:
+                    self.check_typing(page, generation)
             else:
                 pass
             if kind == "append" and DESKTOP:
@@ -684,7 +699,6 @@ class BrowserActions:
                 await self.page.keyboard.press("Control+End")
             elif kind == "append":
                 # note (XinhhD): ArrowRight collapses a selection to the start of right-to-left text.
-                field = await self.answered(self.innermost())
                 if field is None:
                     positioned = False
                 else:
