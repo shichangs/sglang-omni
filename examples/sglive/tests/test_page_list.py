@@ -160,16 +160,18 @@ def test_nested_and_replaced_private_text_stays_out(
         ),
         ("type Run\n```sh\nls\n```\nthen stop", "Run\n```sh\nls\n```\nthen stop"),
         ("type ```sh\nls\n```", "```sh\nls\n```"),
+        ("```type Run\nls\n```", "Run\nls"),
         ("type Run\n```sh\nls\npwd", "Run\n```sh\nls\npwd"),
     ],
 )
 def test_only_a_code_block_of_the_text_is_typed(
     monkeypatch: pytest.MonkeyPatch, reply: str, text: str
 ) -> None:
+    """A code block at the end of a typed message lost its closing fence."""
     content = """<!doctype html><body style="margin:0"><textarea id=box style="width:640px;height:400px"></textarea>"""
 
     async def check(page, runner, answer, texts) -> None:
-        assert (await page.evaluate("box.value")).rstrip("`\n") == text.rstrip("`\n")
+        assert await page.evaluate("box.value") == text
 
     run_script(monkeypatch, [f"click 100 100 box\n{reply}", "done"], check, content)
 

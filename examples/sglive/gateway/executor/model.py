@@ -1787,9 +1787,16 @@ class ModelCalls:
             lines = lines[:opened]
         else:
             pass
-        while len(lines) > 1 and not lines[-1].strip(" `"):
-            lines.pop()
         action = self.read_action(lines[0])
+        while len(lines) > 1 and not lines[-1].strip(" `"):
+            # note (shichangs): Only a fence in the text can pair with the last line, not a wrapper around the command.
+            if (
+                lines[-1].strip() == "```"
+                and open_block([action["text"], *lines[1:]]) is None
+            ):
+                break
+            else:
+                lines.pop()
         text = "\n".join([action["text"], *lines[1:]])
         action["text"] = text.lstrip("\n") if action["action"] == "type" else text
         try:
